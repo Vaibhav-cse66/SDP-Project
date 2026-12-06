@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Cognitive Memory Game</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; padding: 20px;
+      display: flex; align-items: center; justify-content: center;
+      font-family: Arial, sans-serif;
+      background: linear-gradient(135deg, #e8f8ec, #d5f2dc);
+      color: #173b24;
+    }
+    .container {
+      width: 100%; max-width: 600px; padding: 26px 20px;
+      text-align: center; background: white; border-radius: 22px;
+      box-shadow: 0 12px 35px rgba(25,100,45,.13);
+    }
+    h1 { color: #218838; margin: 0 0 8px; }
+    .subtitle { color: #52745b; margin: 0 0 18px; }
+    .stats {
+      display: flex; flex-wrap: wrap; justify-content: center;
+      gap: 12px; margin: 16px 0;
+    }
+    .stat {
+      min-width: 105px; padding: 10px 14px; border-radius: 12px;
+      background: #e8f7eb; font-weight: bold;
+    }
+    .stat span { display: block; color: #218838; font-size: 21px; margin-top: 4px; }
+    .game {
+      display: grid; grid-template-columns: repeat(4, minmax(58px, 1fr));
+      gap: 10px; max-width: 440px; margin: 18px auto 22px;
+    }
+    .card {
+      width: 100%; aspect-ratio: 1; padding: 5px; overflow: hidden;
+      border: 0; border-radius: 13px; background: #2e9d50;
+      color: white; font-size: 30px; cursor: pointer;
+      box-shadow: 0 4px 0 #218838; display: flex;
+      align-items: center; justify-content: center;
+    }
+    .card img { display: none; width: 100%; height: 100%; object-fit: cover; border-radius: 9px; }
+    .card.flipped, .card.matched {
+      background: #e1f4e5; box-shadow: 0 4px 0 #bde5c7;
+      cursor: default;
+    }
+    .card.flipped img, .card.matched img { display: block; }
+    .card.flipped .cover, .card.matched .cover { display: none; }
+    .card.matched { background: #d7f5df; box-shadow: 0 4px 0 #a9dfb7; }
+    .main-btn {
+      padding: 12px 22px; border: 0; border-radius: 10px;
+      background: #218838; color: white; font-size: 16px;
+      font-weight: bold; cursor: pointer;
+    }
+    .main-btn:disabled { opacity: .55; cursor: not-allowed; }
+    #message { min-height: 22px; margin: 14px 0 0; font-weight: bold; color: #388653; }
+    #resultPanel {
+      display: none; margin-top: 18px; padding: 18px;
+      border-radius: 15px; background: #eff9f1; text-align: left;
+    }
+    #resultPanel h2 { text-align: center; color: #218838; margin-top: 0; }
+    .result-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #d5ead9; }
+    .result-row:last-child { border-bottom: 0; }
+    .hint { font-size: 13px; color: #777; margin-top: 12px; }
+    @media (max-width: 390px) {
+      .container { padding: 22px 12px; }
+      .game { gap: 7px; }
+      .card { border-radius: 9px; }
+      .stat { min-width: 88px; padding: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>Picture Memory Game</h1>
+    <p class="subtitle">Find all 6 matching picture pairs before time runs out!</p>
+
+    <div class="stats">
+      <div class="stat">Time Left<span id="time">60s</span></div>
+      <div class="stat">Score<span id="score">0</span></div>
+      <div class="stat">Moves<span id="moves">0</span></div>
+    </div>
+
+    <div class="game" id="game" aria-label="Picture memory cards"></div>
+    <button class="main-btn" id="restart">Start / Restart Game</button>
+    <p id="message" aria-live="polite">Press Start / Restart Game to begin.</p>
+
+    <section id="resultPanel" aria-live="polite">
+      <h2>Game Result</h2>
+      <div class="result-row"><strong>Final Score</strong><strong id="finalScore">0</strong></div>
+      <div class="result-row"><strong>Reaction Time (average)</strong><strong id="reactionTime">0 sec</strong></div>
+      <div class="result-row"><strong>Accuracy</strong><strong id="accuracy">0%</strong></div>
+      <div class="result-row"><strong>Matched Pairs</strong><strong id="pairs">0 / 6</strong></div>
+      <div class="result-row"><strong>Time Used</strong><strong id="timeUsed">0 sec</strong></div>
+    </section>
+    <p class="hint">You have 120 seconds. Match two same pictures to earn 10 points.</p>
+  </main>
+
+  <script>
+    // Six real picture URLs from Unsplash; each picture appears twice.
+    const pictureSet = [
+      { name: "Dog",  url: "https://images.unsplash.com/photo-1552053831-71594a27632d?w=300&h=300&fit=crop" },
+      { name: "Cat",  url: "https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?w=300&h=300&fit=crop" },
+      { name: "Apple",url: "https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?w=300&h=300&fit=crop" },
+      { name: "Banana",url:"https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?w=300&h=300&fit=crop" },
+      { name: "Car",  url: "https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?w=300&h=300&fit=crop" },
+      { name: "Flower",url:"https://images.unsplash.com/photo-1490750967868-88aa4486c946?w=300&h=300&fit=crop" }
+    ];
+
+    const TIME_LIMIT = 120;
+    const game = document.getElementById("game");
+    const scoreText = document.getElementById("score");
+    const movesText = document.getElementById("moves");
+    const timeText = document.getElementById("time");
+    const message = document.getElementById("message");
+    const resultPanel = document.getElementById("resultPanel");
+    const restartButton = document.getElementById("restart");
+
+    let firstCard = null, secondCard = null;
+    let lockBoard = true, score = 0, moves = 0, matchedPairs = 0;
+    let timeLeft = TIME_LIMIT, timerId = null, startTime = 0;
+    let gameActive = false, finished = false;
+
+    function startGame() {
+      clearInterval(timerId);
+      firstCard = null;
+      secondCard = null;
+      lockBoard = false;
+      score = 0;
+      moves = 0;
+      matchedPairs = 0;
+      timeLeft = TIME_LIMIT;
+      finished = false;
+      gameActive = true;
+      startTime = Date.now();
+
+      scoreText.textContent = score;
+      movesText.textContent = moves;
+      timeText.textContent = timeLeft + "s";
+      message.textContent = "Game started! Find the matching pictures.";
+      resultPanel.style.display = "none";
+      game.innerHTML = "";
+
+      const cards = [...pictureSet, ...pictureSet]
+        .map((picture, index) => ({ ...picture, uniqueId: index }))
+        .sort(() => Math.random() - 0.5);
+
+      cards.forEach((picture) => {
+        const card = document.createElement("button");
+        card.className = "card";
+        card.type = "button";
+        card.dataset.name = picture.name;
+        card.setAttribute("aria-label", "Hidden picture");
+
+        const cover = document.createElement("span");
+        cover.className = "cover";
+        cover.textContent = "?";
+
+        const img = document.createElement("img");
+        img.src = picture.url;
+        img.alt = picture.name;
+        img.loading = "lazy";
+        img.onerror = () => {
+          img.style.display = "none";
+          card.querySelector(".cover").textContent = "Image unavailable";
+          card.querySelector(".cover").style.fontSize = "12px";
+        };
+
+        card.appendChild(cover);
+        card.appendChild(img);
+        card.addEventListener("click", () => flipCard(card));
+        game.appendChild(card);
+      });
+
+      timerId = setInterval(() => {
+        timeLeft--;
+        timeText.textContent = timeLeft + "s";
+        if (timeLeft <= 0) endGame("Time is up!");
+      }, 1000);
+    }
+
+    function flipCard(card) {
+      if (!gameActive || lockBoard || card.classList.contains("flipped") ||
+          card.classList.contains("matched")) return;
+
+      card.classList.add("flipped");
+      card.setAttribute("aria-label", card.dataset.name);
+
+      if (firstCard === null) {
+        firstCard = card;
+        return;
+      }
+
+      secondCard = card;
+      moves++;
+      movesText.textContent = moves;
+
+      if (firstCard.dataset.name === secondCard.dataset.name) {
+        score += 10;
+        matchedPairs++;
+        scoreText.textContent = score;
+        firstCard.classList.add("matched");
+        secondCard.classList.add("matched");
+        firstCard.disabled = true;
+        secondCard.disabled = true;
+        resetTurn();
+
+        if (matchedPairs === pictureSet.length) {
+          endGame("Excellent! You matched all pictures.");
+        }
+      } else {
+        lockBoard = true;
+        setTimeout(() => {
+          if (!gameActive) return;
+          firstCard.classList.remove("flipped");
+          secondCard.classList.remove("flipped");
+          firstCard.setAttribute("aria-label", "Hidden picture");
+          secondCard.setAttribute("aria-label", "Hidden picture");
+          resetTurn();
+        }, 850);
+      }
+    }
+
+    function resetTurn() {
+      firstCard = null;
+      secondCard = null;
+      lockBoard = false;
+    }
+
+    function endGame(reason) {
+      if (finished) return;
+      finished = true;
+      gameActive = false;
+      lockBoard = true;
+      clearInterval(timerId);
+
+      const elapsedSeconds = Math.min(TIME_LIMIT, (Date.now() - startTime) / 1000);
+      const averageReaction = moves > 0 ? elapsedSeconds / (moves * 2) : 0;
+      const accuracy = moves > 0 ? (matchedPairs / moves) * 100 : 0;
+      const usedTime = TIME_LIMIT - timeLeft;
+
+      message.textContent = reason;
+      document.getElementById("finalScore").textContent = score;
+      document.getElementById("reactionTime").textContent = averageReaction.toFixed(2) + " sec / card";
+      document.getElementById("accuracy").textContent = accuracy.toFixed(1) + "%";
+      document.getElementById("pairs").textContent = matchedPairs + " / 6";
+      document.getElementById("timeUsed").textContent = usedTime + " sec";
+      resultPanel.style.display = "block";
+    }
+
+    restartButton.addEventListener("click", startGame);
+  </script>
+</body>
+</html>
